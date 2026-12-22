@@ -9,7 +9,7 @@ import numpy as np
 from cam.gcode import LIVE_TOOL_TITLE, Move, parse
 from cam.generate import MODEL_BANNER, Frame, Thread, _frame_from, _mesh, _Outside, _uv_bounds, generate, turned_face
 
-VERSION = "cam-turn-6"
+VERSION = "cam-turn-7"
 
 TURNING: Dict[str, Dict[str, float]] = {
     "aluminium": {"vc": 400.0, "vc_finish": 450.0, "f_rough": 0.30, "f_finish": 0.12, "ap": 3.0, "drill_vc": 200.0, "drill_f": 0.025},
@@ -619,7 +619,8 @@ def _ring_work(features: Sequence[Dict[str, Any]], zs: np.ndarray, r_out: np.nda
 def generate_turning(shape: Any, material: str = "steel", max_rpm: float = 4000.0, max_feed_mm_min: float = 10000.0,
                      bar: Optional[Tuple[float, float, float]] = None, threads: Optional[Sequence[Thread]] = None,
                      features: Optional[Sequence[Dict[str, Any]]] = None,
-                     made_elsewhere: Optional[Sequence[Sequence[int]]] = None) -> Dict[str, Any]:
+                     made_elsewhere: Optional[Sequence[Sequence[int]]] = None,
+                     live_rpm: Optional[float] = None) -> Dict[str, Any]:
     from OCC.Core.BRepGProp import brepgprop  # type: ignore
     from OCC.Core.GProp import GProp_GProps  # type: ignore
 
@@ -684,7 +685,7 @@ def generate_turning(shape: Any, material: str = "steel", max_rpm: float = 4000.
               "faces": sorted({f for t in model_threads for f in t["faces"]})}
     live: Optional[Dict[str, Any]] = None
     try:
-        live = live_tool_work(shape, material, max_rpm, max_feed_mm_min, threads, turned, made_elsewhere)
+        live = live_tool_work(shape, material, live_rpm or max_rpm, max_feed_mm_min, threads, turned, made_elsewhere)
     except ValueError:
         off_axis = _off_axis_features(shape, axis, centre)
         if off_axis:
@@ -775,7 +776,8 @@ def generate_turning(shape: Any, material: str = "steel", max_rpm: float = 4000.
         programs += live["programs"]
         if live["programs"]:
             assumptions.append("holes, slots and flats off the turning axis are cut from the turned piece by live tools (or on a mill "
-                               "after the lathe), planned as a mill plans them")
+                               "after the lathe), planned as a mill plans them, held to the "
+                               + (f"live tool spindle's {live_rpm:g} rpm" if live_rpm else f"spindle's {max_rpm:g} rpm: no live tool speed was given"))
         assumptions += live["assumptions"]
         warnings += live["warnings"]
         not_generated += live["not_generated"]

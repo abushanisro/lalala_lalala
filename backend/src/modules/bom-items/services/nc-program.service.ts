@@ -509,12 +509,18 @@ export class NcProgramService {
       routeWork,
       reference,
       !recognised,
+      machine.liveToolLimitRpm,
     );
     const assumptions = [
       ...generation.assumptions,
       statedRpm == null
         ? `${machine.name}'s record states no top spindle speed: ${ASSUMED_MAX_RPM.toLocaleString('en-US')} rpm assumed`
         : `spindle held to ${machine.name}'s ${statedRpm.toLocaleString('en-US')} rpm (machine record: spindle_speed_rpm)`,
+      ...(kind === 'lathe' && machine.liveToolLimitRpm != null
+        ? [
+            `live tools held to ${machine.name}'s ${machine.liveToolLimitRpm.toLocaleString('en-US')} rpm (machine record: live_tooling_speed_rpm)`,
+          ]
+        : []),
       ...(called?.unread.length
         ? [
             `threads whose size could not be read, not tapped: ${called.unread.join(', ')}`,
@@ -1435,6 +1441,7 @@ export class NcProgramService {
           key,
           limits: machine.limits,
           spindle_limit_rpm: machine.spindleLimitRpm,
+          live_limit_rpm: machine.liveToolLimitRpm,
         })),
       ),
     );
@@ -1636,6 +1643,7 @@ export class NcProgramService {
     routeWork: CamRouteWork | null = null,
     reference: ReferenceCutting | null = null,
     materialAssumed = false,
+    liveRpm: number | null = null,
   ): Promise<EngineGeneration> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const FormData = require('form-data') as new () => {
@@ -1658,6 +1666,8 @@ export class NcProgramService {
     if (precision) form.append('precision', JSON.stringify(precision));
     if (reference) form.append('reference', JSON.stringify(reference));
     if (materialAssumed) form.append('material_assumed', 'true');
+    if (kind === 'lathe' && liveRpm != null)
+      form.append('live_rpm', String(Math.min(100_000, Math.max(100, liveRpm))));
     if (routeWork?.madeElsewhere.length)
       form.append(
         'made_elsewhere',
@@ -1789,6 +1799,8 @@ export class NcProgramService {
     form.append('kind', kind);
     if (path === '/cam/nc-time' && machine.spindleLimitRpm != null)
       form.append('spindle_limit_rpm', String(machine.spindleLimitRpm));
+    if (path === '/cam/nc-time' && machine.liveToolLimitRpm != null)
+      form.append('live_limit_rpm', String(machine.liveToolLimitRpm));
     try {
       const response = await cadEngineHttp.post<Record<string, unknown>>(
         `${this.cadEngineUrl}${path}`,

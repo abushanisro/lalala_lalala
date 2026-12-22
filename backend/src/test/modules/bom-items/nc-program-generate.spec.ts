@@ -507,6 +507,48 @@ describe("NC programs generated from a part's 3D model", () => {
     ).toBe(true);
   });
 
+  it("plans and times a lathe's live tools at the live tool spindle's own top speed, and says so; a mill is sent none", async () => {
+    const run = async (machine: typeof MILL, familyClassification: string) => {
+      const forms: string[] = [];
+      post.mockImplementation((url: string, form: { getBuffer: () => Buffer }) => {
+        forms.push(form.getBuffer().toString('latin1'));
+        return Promise.resolve(
+          url.endsWith('/cam/generate')
+            ? { data: GENERATION }
+            : timesAnswer(form, { total_s: 10 }),
+        );
+      });
+      const { svc, writes } = service({ machine, item: { familyClassification } });
+      await svc.generate(input);
+      const kept = writes.find((w) => w.op === 'insert')?.value as {
+        result: { generated: { assumptions: string[] } };
+      };
+      return { forms, said: kept.result.generated.assumptions.join(' | ') };
+    };
+    const live = {
+      ...MILL.specs,
+      spindle_speed_rpm: 5000,
+      live_tooling_speed_rpm: 10000,
+    };
+
+    const lathe = await run({ ...LATHE, specs: live }, 'turned');
+    expect(lathe.forms[0]).toMatch(/name="max_rpm"\r\n\r\n5000/);
+    expect(lathe.forms[0]).toMatch(/name="live_rpm"\r\n\r\n10000/);
+    expect(lathe.forms[1]).toContain('"spindle_limit_rpm":5000,"live_limit_rpm":10000');
+    expect(lathe.said).toContain(
+      "live tools held to Test Lathe's 10,000 rpm (machine record: live_tooling_speed_rpm)",
+    );
+
+    const without = await run(LATHE, 'turned');
+    expect(without.forms[0]).not.toContain('name="live_rpm"');
+    expect(without.forms[1]).toContain('"live_limit_rpm":null');
+
+    const mill = await run({ ...MILL, specs: live }, 'milled');
+    expect(mill.forms[0]).not.toContain('name="live_rpm"');
+    expect(mill.forms[1]).toContain('"live_limit_rpm":null');
+    expect(mill.said).not.toContain('live tools');
+  });
+
   it("sends the drawing's tapped threads and the spindle's power to the mill, and leaves external threads out", async () => {
     const forms: string[] = [];
     post.mockImplementation((url: string, form: { getBuffer?: () => Buffer }) => {

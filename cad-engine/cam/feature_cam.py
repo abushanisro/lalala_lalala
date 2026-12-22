@@ -22,7 +22,7 @@ from cam.generate import (
     _stated,
 )
 
-VERSION = "cam-feat-1"
+VERSION = "cam-feat-2"
 
 DRILLING = "Drilling"
 PERIMETER_ROUTERING = "Perimeter Routering"

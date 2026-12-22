@@ -998,6 +998,7 @@ async def cam_nc_time(
     peck_clearance_mm: float = Form(0.5),
     tapping_reverse_s: float = Form(0.0),
     spindle_limit_rpm: Optional[float] = Form(None),
+    live_limit_rpm: Optional[float] = Form(None),
     _auth: None = Security(require_api_key),
 ) -> Dict[str, Any]:
     """
@@ -1005,7 +1006,8 @@ async def cam_nc_time(
     estimate (length over programmed feed) beside it, what was assumed and what could not be read. `machine` is the machine's dynamics
     as JSON (NcMachine); `kind` is mill or lathe. A program with a part the model does not read is timed as far as it goes and says so
     (`complete` false), never guessed. `spindle_limit_rpm` is the machine's top spindle speed: a
-    program written for a faster spindle is timed at it, its feeds slowed in proportion (gcode.parse).
+    program written for a faster spindle is timed at it, its feeds slowed in proportion (gcode.parse). `live_limit_rpm` is a lathe's
+    live tool spindle's top speed, which holds its live tool programs instead.
     """
     from cam.motion import MachineLimits  # type: ignore
     from cam.nc_time import nc_program_time  # type: ignore
@@ -1018,6 +1020,8 @@ async def cam_nc_time(
         raise HTTPException(status_code=422, detail="machine: the machine's dynamics as JSON (rapid_mm_min, max_feed_mm_min, accel_mm_s2, junction_deviation_mm, tool_change_s)")
     if spindle_limit_rpm is not None and not (0 < spindle_limit_rpm <= 200_000):
         raise HTTPException(status_code=422, detail="spindle_limit_rpm: the machine's top spindle speed, above 0 and at most 200000 rpm")
+    if live_limit_rpm is not None and not (0 < live_limit_rpm <= 200_000):
+        raise HTTPException(status_code=422, detail="live_limit_rpm: the live tool spindle's top speed, above 0 and at most 200000 rpm")
     if min(limits.rapid_mm_min, limits.max_feed_mm_min, limits.accel_mm_s2) <= 0 or limits.junction_deviation_mm < 0 or limits.tool_change_s < 0:
         raise HTTPException(status_code=422, detail="machine: speeds and acceleration must be positive")
     content = await program.read(NC_PROGRAM_MAX_BYTES + 1)
@@ -1027,7 +1031,8 @@ async def cam_nc_time(
         raise HTTPException(status_code=422, detail="the file is not a text NC program")
     text = content.decode("utf-8", errors="replace")
     try:
-        return await run_in_threadpool(nc_program_time, text, limits, kind, peck_clearance_mm, tapping_reverse_s, spindle_limit_rpm)
+        return await run_in_threadpool(nc_program_time, text, limits, kind, peck_clearance_mm, tapping_reverse_s, spindle_limit_rpm,
+                                       live_limit_rpm)
     except Exception:
         raise _internal_error("Timing the NC program")
 
@@ -1037,6 +1042,7 @@ class NcMachineAt(BaseModel):
     key: str
     limits: NcMachine
     spindle_limit_rpm: Optional[float] = None
+    live_limit_rpm: Optional[float] = None
 
 
 NC_TIMES_MAX_PROGRAMS = 24
@@ -1084,7 +1090,9 @@ async def cam_nc_times(
             raise HTTPException(status_code=422, detail=f"machines[{m.key}]: speeds and acceleration must be positive")
         if m.spindle_limit_rpm is not None and not (0 < m.spindle_limit_rpm <= 200_000):
             raise HTTPException(status_code=422, detail=f"machines[{m.key}]: spindle_limit_rpm above 0 and at most 200000 rpm")
-        timed_on.append((m.key, limits, m.spindle_limit_rpm))
+        if m.live_limit_rpm is not None and not (0 < m.live_limit_rpm <= 200_000):
+            raise HTTPException(status_code=422, detail=f"machines[{m.key}]: live_limit_rpm above 0 and at most 200000 rpm")
+        timed_on.append((m.key, limits, m.spindle_limit_rpm, m.live_limit_rpm))
     texts = []
     total = 0
     for upload in programs:
@@ -1442,6 +1450,7 @@ def cam_generate(
     made_elsewhere: Optional[str] = Form(None),
     reference: Optional[str] = Form(None),
     material_assumed: bool = Form(False),
+    live_rpm: Optional[float] = Form(None),
     _auth: None = Security(require_api_key),
 ) -> JSONResponse:
     """
@@ -1568,13 +1577,15 @@ def cam_generate(
         raise HTTPException(status_code=422, detail="spindle_kw must be 0.5 to 500")
     if not (100.0 <= max_rpm <= 100_000.0) or not (100.0 <= max_feed_mm_min <= 200_000.0):
         raise HTTPException(status_code=422, detail="max_rpm must be 100 to 100000 and max_feed_mm_min 100 to 200000")
+    if live_rpm is not None and not (100.0 <= live_rpm <= 100_000.0):
+        raise HTTPException(status_code=422, detail="live_rpm must be 100 to 100000")
     file_validator: FileValidator = request.app.state.file_validator
     file_ext, content = read_checked_upload(file, file_validator)
     results: KeptResults = request.app.state.cam_results
     result_key = analysis_key(
         hashlib.sha256(content).hexdigest(), cam=kind, material=material, max_rpm=max_rpm, max_feed_mm_min=max_feed_mm_min,
         threads=threads, spindle_kw=spindle_kw, stock_mm=stock_mm, stock_bore_mm=stock_bore_mm, precision=precision, turned=turned,
-        made_elsewhere=made_elsewhere, reference=reference, material_assumed=material_assumed,
+        made_elsewhere=made_elsewhere, reference=reference, material_assumed=material_assumed, live_rpm=live_rpm,
     )
     paths: List[str] = []
     with results.once(result_key):
@@ -1604,7 +1615,8 @@ def cam_generate(
                     if kind == "lathe":
                         from cam.turning import generate_turning  # type: ignore
                         bar = (max(piece[0], piece[1]), piece[2], stock_bore_mm or 0.0) if piece else None
-                        programs = generate_turning(shape, material, max_rpm, max_feed_mm_min, bar, called, on_diameters, other_process)
+                        programs = generate_turning(shape, material, max_rpm, max_feed_mm_min, bar, called, on_diameters, other_process,
+                                                    live_rpm=live_rpm)
                     else:
                         programs = generate(shape, material, max_rpm, max_feed_mm_min, called, spindle_kw, piece, precision_req,
                                             made_elsewhere=other_process, reference=reference_data, material_assumed=material_assumed)

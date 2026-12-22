@@ -164,6 +164,26 @@ def cone_is_surface(cone: Dict, cylinders: List[Dict]) -> bool:
     return cone_band_mm(cone) > EDGE_BAND_MAX_MM and _countersink_hole(cone, cylinders) is None
 
 
+SQUARE_TO_AXIS_DOT = 0.995
+
+
+def strip_width_mm(area_mm2: float, perimeter_mm: float) -> float:
+    return max(0.0, (perimeter_mm - math.sqrt(max(perimeter_mm * perimeter_mm - 16.0 * area_mm2, 0.0))) / 4.0)
+
+
+def plane_band_mm(face: Any) -> float:
+    from OCC.Core.BRepGProp import brepgprop  # type: ignore
+    from OCC.Core.GProp import GProp_GProps  # type: ignore
+    area, perimeter = GProp_GProps(), GProp_GProps()
+    brepgprop.SurfaceProperties(face, area)
+    brepgprop.LinearProperties(face, perimeter)
+    return strip_width_mm(area.Mass(), perimeter.Mass())
+
+
+def slanted_plane_is_edge_band(face: Any, dot_with_axis: float) -> bool:
+    return abs(dot_with_axis) <= SQUARE_TO_AXIS_DOT and 0.0 < plane_band_mm(face) <= EDGE_BAND_MAX_MM
+
+
 def classify_cone(cone: Dict, cylinders: List[Dict]) -> Tuple[str, Dict, float]:
     cx, cy, cz = cone["centroid"]
     half_angle = cone["half_angle_deg"]

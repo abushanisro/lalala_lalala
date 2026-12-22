@@ -106,7 +106,7 @@ export interface StoredNcProgram {
   } | null;
 }
 
-export const CAM_FEATURE_VERSION = 'cam-feat-1';
+export const CAM_FEATURE_VERSION = 'cam-feat-2';
 
 export function laminateProgramsOf<T extends StoredNcProgram>(rows: readonly T[]): T[] {
   return rows.filter(

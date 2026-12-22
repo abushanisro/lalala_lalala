@@ -31,6 +31,7 @@ from shared.machining_geometry import (
     axis_span as _axis_span,
     part_bounding_box as _part_bounding_box,
     collect_cylinders as _collect_cylinders_fn,
+    slanted_plane_is_edge_band as _slanted_plane_is_edge_band,
     turning_line_point,
 )
 
@@ -867,6 +868,10 @@ class MachiningFeatureRecognizer:
                 nx, ny, nz = n.X(), n.Y(), n.Z()
                 dot_with_axis = abs(nx * ax + ny * ay + nz * az)
                 across_axis = radial and on_axis is not None and dot_with_axis < _RADIAL_FLOOR_MAX_DOT
+                if not across_axis and dot_with_axis > 0.85 and _slanted_plane_is_edge_band(topods.Face(face), dot_with_axis):
+                    face_idx += 1
+                    exp.Next()
+                    continue
                 if dot_with_axis > 0.85 or across_axis:
                     fbox = Bnd_Box()
                     brepbndlib.Add(face, fbox)

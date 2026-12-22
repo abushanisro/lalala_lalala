@@ -13,7 +13,7 @@ from cam.catalog import (CENTER_DRILLING, CHAMFER_MILLING, CONTOURING, CORNER_PI
 from cam.undercut_groove import CUT_EFFICIENCY, DOVETAIL_MILLS, cutter_paths, dovetail_cutter, feed_per_tooth, passes_a_side, tool_direction
 from machining.undercut_groove import ModelFaces, find_undercut_grooves, floor_directions
 
-VERSION = "cam-gen-23"
+VERSION = "cam-gen-24"
 
 CUTTING: Dict[str, Dict[str, Any]] = {
     "aluminium": {
@@ -134,6 +134,13 @@ class Tool:
     ap: float = 0.0
     ae: float = 0.0
     pitch: float = 0.0
+    rpm_wanted: float = 0.0
+
+
+def tool_json(t: Tool) -> Dict[str, Any]:
+    return {"number": t.number, "kind": t.kind, "diameter_mm": t.diameter, "teeth": t.teeth, "label": t.label, "rpm": t.rpm,
+            "rpm_wanted": t.rpm_wanted, "feed_mm_min": t.feed, "vc": t.vc, "fz": t.fz, "ap": t.ap, "ae": t.ae,
+            **({"pitch": t.pitch} if t.pitch else {})}
 
 
 @dataclass
@@ -848,7 +855,8 @@ class Planner:
               "tap": c["tap_vc"], "ream": c["drill_vc"] * REAM_SPEED_SHARE, "bore": c["drill_vc"], "dovetail": c["dovetail_vc"]}[kind]
         top = min(self.max_rpm, RIGID_TAP_MAX_RPM) if kind == "tap" else self.max_rpm
         row, speed_share, feed_share = deep_drill(depth_xd * diameter, diameter) if kind == "drill" else (0.0, 1.0, 1.0)
-        rpm = min(top, vc * speed_share * 1000.0 / (math.pi * diameter))
+        wanted = vc * speed_share * 1000.0 / (math.pi * diameter)
+        rpm = min(top, wanted)
         ap = ae = 0.0
         if kind == "face":
             fz = c["face_fz"]
@@ -866,7 +874,8 @@ class Planner:
             else:
                 fz = rough * FINISH_FZ
             if kind == "ball":
-                rpm = min(top, vc * 1000.0 / (math.pi * effective_ball_diameter(diameter, BALL_DEPTH_MM)))
+                wanted = vc * 1000.0 / (math.pi * effective_ball_diameter(diameter, BALL_DEPTH_MM))
+                rpm = min(top, wanted)
             if kind != "end":
                 ae = LEAVE_XY_MM
         elif kind == "tap":
@@ -894,7 +903,7 @@ class Planner:
         plunges = kind in ("end", "finish", "ball", "dovetail")
         return Tool(0, kind, diameter, teeth, name, round(rpm), round(feed), round(feed * (0.3 if plunges else 1.0)),
                     vc=round(rpm * math.pi * diameter / 1000.0, 1), fz=round(fz, 4 if kind == "dovetail" else 3), ap=round(ap, 2),
-                    ae=round(ae, 2), pitch=pitch)
+                    ae=round(ae, 2), pitch=pitch, rpm_wanted=round(wanted))
 
     def ball_slope_share(self, diameter: float, slope: float) -> float:
         row = ball_row(self.cut, diameter)
@@ -2515,9 +2524,7 @@ def generate(shape: Any, material: str = "steel", max_rpm: float = 12000.0, max_
         "version": VERSION,
         "material_group": group,
         "cutting_sources": cutting_sources,
-        "tools": [{"number": t.number, "kind": t.kind, "diameter_mm": t.diameter, "teeth": t.teeth, "label": t.label,
-                   "rpm": t.rpm, "feed_mm_min": t.feed, "vc": t.vc, "fz": t.fz, "ap": t.ap, "ae": t.ae,
-                   **({"pitch": t.pitch} if t.pitch else {})} for t in planner.tools.values()],
+        "tools": [tool_json(t) for t in planner.tools.values()],
         "programs": programs,
         "stock_mm": [round(sx, 3), round(sy, 3), round(height + 2 * top_allow, 3)],
         "volumes_mm3": {"stock": round(stock_mm3, 1), "part": round(part_mm3, 1), "to_remove": round(to_remove, 1),

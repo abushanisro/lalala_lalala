@@ -8,12 +8,12 @@ import numpy as np
 
 from cam.generate import (AP_MAX_MM, ASSUMED_SPINDLE_KW, CLEARANCE_MM, CUTTING, END_MILLS, FINISH_FZ, LEAVE_XY_MM, LEAVE_Z_MM,
                           MAX_LEVELS, RIGID_TAP_MAX_RPM, SPINDLE_EFFICIENCY, STOCK_SIDE_MM, STOCK_TOP_MM, UNIT_POWER_KW_MIN_CM3,
-                          Hole, Op, Planner, Thread, Tool, _by_diameter, limit_sources, _corner_paths, _cut_paths, _emit, _facing, _near, _rest,
+                          Hole, Op, Planner, Thread, Tool, tool_json, _by_diameter, limit_sources, _corner_paths, _cut_paths, _emit, _facing, _near, _rest,
                           _retract, _rings, _rough_cutter, _shapely, _stated, _tap_depth)
 from cam.catalog import CENTER_DRILLING, CORNER_PICKING, DRILLING, GENERAL_MILL_FINISHING, PECKING, REAMING, ROUGH_MILLING, TAPPING
 from cam.cutting_data import with_reference
 
-VERSION = "cam-draw-5"
+VERSION = "cam-draw-6"
 DRAWING_BANNER = "(ESTIMATED FROM THE 2D DRAWING - FEATURE POSITIONS ASSUMED - NOT FOR A MACHINE)"
 
 FACES = ("top", "bottom", "front", "back", "left", "right")
@@ -410,7 +410,7 @@ def _drill_ops(placed: List[Placed], planner: Planner, safe: float, info: Dict[s
         per_rev = drill.feed / max(drill.rpm, 1.0) * REAM_FEED
         feed = round(min(planner.max_feed, rpm * per_rev))
         tool = Tool(len(planner.tools) + 1, "drill", d, 6, f"REAMER D{d:g}", rpm, feed, feed, vc=round(rpm * math.pi * d / 1000.0, 1),
-                    fz=round(per_rev / 6.0, 3))
+                    fz=round(per_rev / 6.0, 3), rpm_wanted=round(drill.rpm_wanted * REAM_SPEED))
         planner.tools[f"ream{d:g}"] = tool
         op = Op(tool, f"REAM D{d:g}", REAMING)
         for p in [p for p in reamed if p.feature.diameter == d]:
@@ -593,9 +593,7 @@ def _thick(f: Feature, L: float, W: float, H: float) -> float:
 
 
 def planner_tools(planner: Planner) -> List[Dict[str, Any]]:
-    return [{"number": t.number, "kind": t.kind, "diameter_mm": t.diameter, "teeth": t.teeth, "label": t.label, "rpm": t.rpm,
-             "feed_mm_min": t.feed, "vc": t.vc, "fz": t.fz, "ap": t.ap, "ae": t.ae, **({"pitch": t.pitch} if t.pitch else {})}
-            for t in planner.tools.values()]
+    return [tool_json(t) for t in planner.tools.values()]
 
 
 def _result(tools: List[Dict[str, Any]], programs: List[Dict[str, Any]], group: str, stock_dims: List[float], stock_mm3: float,

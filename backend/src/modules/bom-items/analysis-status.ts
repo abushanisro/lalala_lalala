@@ -73,7 +73,7 @@ export function camRequired(
   );
 }
 
-export const CAM_PLANNING_VERSION = 'cam-gen-23';
+export const CAM_PLANNING_VERSION = 'cam-gen-24';
 
 export function plannedFromCadFeatures(item: { scenarioOverrides?: unknown }): boolean {
   return (
@@ -300,7 +300,7 @@ export function predatesProcessMeasurement(
 
 export const CLASSIFICATION_VERSION = 'v7';
 
-export const MACHINING_FEATURES_VERSION = 'mf_v7';
+export const MACHINING_FEATURES_VERSION = 'mf_v8';
 
 export function currentFeatureGraphVersion(): number {
   return parseInt(process.env.FEATURE_GRAPH_VERSION ?? '4', 10);

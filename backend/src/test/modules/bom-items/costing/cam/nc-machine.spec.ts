@@ -25,6 +25,12 @@ describe('the machine an NC program is timed on', () => {
     ...more,
   });
 
+  const timed = (of: ReturnType<typeof record>) => {
+    const m = ncMachineOf(of);
+    if (!m) throw new Error('the record times no program');
+    return m;
+  };
+
   it('takes its rapid traverse and tool index time from the machine record, and says so', () => {
     const m = ncMachineOf(
       record({ rapid_traverse_mm_per_min: 24000, index_time_s: 1.8 }),
@@ -153,6 +159,36 @@ describe('the machine an NC program is timed on', () => {
       inSetups,
     );
     expect(ncMachineFingerprint(m, [[0, 2], [1]])).toBe(inSetups);
+  });
+
+  it("a lathe's and a mill-turn's live tools have a top speed of their own, read from the record; a mill has none", () => {
+    const specs = {
+      rapid_traverse_mm_per_min: 24000,
+      spindle_speed_rpm: 5000,
+      live_tooling_speed_rpm: 10000,
+    };
+    const on = (machine_class: string, over: Record<string, unknown> = {}) =>
+      timed(record({ ...specs, ...over }, { machine_class }));
+    for (const cls of ['3_axis_lathe', 'machining_millturn'])
+      expect(on(cls)).toMatchObject({ spindleLimitRpm: 5000, liveToolLimitRpm: 10000 });
+    expect(on('3_axis_mill')).toMatchObject({
+      spindleLimitRpm: 5000,
+      liveToolLimitRpm: null,
+    });
+    for (const live_tooling_speed_rpm of [undefined, null, 0, 'none'])
+      expect(on('2_axis_lathe', { live_tooling_speed_rpm }).liveToolLimitRpm).toBeNull();
+  });
+
+  it('a time kept for one live tool speed is not of the machine with another', () => {
+    const m = timed(
+      record(
+        { rapid_traverse_mm_per_min: 24000, live_tooling_speed_rpm: 10000 },
+        { machine_class: '3_axis_lathe' },
+      ),
+    );
+    expect(ncMachineFingerprint({ ...m, liveToolLimitRpm: 6000 })).not.toBe(
+      ncMachineFingerprint(m),
+    );
   });
 
   it("the timing model and the setup order a kept time carries are the CAD engine's own, as its planner lock records them", () => {

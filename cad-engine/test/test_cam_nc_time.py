@@ -169,6 +169,20 @@ class TestSpindleLimit:
         assert any(w["code"] == "spindle_limit" for w in held["warnings"])
         assert held["complete"] is True
 
+    def test_a_lathes_live_tool_programs_are_held_to_the_live_tool_spindle_and_its_turning_to_the_main_spindle(self):
+        live = "%\nO0003 (LIVE TOOL 1 - TOP)\nG21 G90 G94\nT1 M6\nS10000 M3\nG1 X100 F3000\nX200\n"
+        main_only = nc_program_time(live, MILL, kind="lathe", spindle_limit_rpm=5000)
+        with_live = nc_program_time(live, MILL, kind="lathe", spindle_limit_rpm=5000, live_limit_rpm=10000)
+        as_written = nc_program_time(live, MILL, kind="lathe")
+        assert with_live["cutting_s"] == approx(as_written["cutting_s"])
+        assert not any(w["code"] == "spindle_limit" for w in with_live["warnings"])
+        assert main_only["cutting_s"] > as_written["cutting_s"] * 1.9
+        slower_live = nc_program_time(live, MILL, kind="lathe", spindle_limit_rpm=5000, live_limit_rpm=2500)
+        assert slower_live["cutting_s"] > main_only["cutting_s"] * 1.9
+        turning = "G21 G18 G97\nT0101\nS8000 M3\nG98\nG1 Z-100 F800\n"
+        assert nc_program_time(turning, MILL, kind="lathe", spindle_limit_rpm=4000, live_limit_rpm=12000)["cutting_s"] == approx(
+            nc_program_time(turning, MILL, kind="lathe", spindle_limit_rpm=4000)["cutting_s"])
+
     def test_tapping_keeps_its_pitch(self):
         prog = "G21 G90 G94\nT1 M6\nS1000 M3\nG0 X0 Y0 Z5\nG84 X0 Y0 Z-20 R2 F1250\nG80\n"
         written = parse(prog, "mill")
@@ -205,7 +219,7 @@ class TestRoute:
         r = self.post(client)
         assert r.status_code == 200
         assert r.json()["cutting_s"] == approx(20.01, abs_=1e-3)
-        assert r.json()["version"] == "nc-time-7"
+        assert r.json()["version"] == "nc-time-8"
 
     def test_refuses_without_the_key(self, client):
         assert self.post(client, headers={}).status_code in (401, 403)
@@ -257,6 +271,14 @@ class TestTimesRoute:
         single = nc_program_time("G21 G90 G94\nS12000 M3\nG1 X100 F1200\nX200\n", MILL)
         assert first["fast"]["cutting_s"] == approx(single["cutting_s"])
         assert progs[1]["times"]["slow"]["cutting_s"] == approx(progs[1]["times"]["fast"]["cutting_s"])
+
+    def test_a_machine_with_a_live_tool_spindle_times_milling_at_it(self, client):
+        r = self.post(client, [{"key": "lathe", "limits": self.LIMITS, "spindle_limit_rpm": 3000},
+                               {"key": "live", "limits": self.LIMITS, "spindle_limit_rpm": 3000, "live_limit_rpm": 12000}])
+        assert r.status_code == 200
+        first = r.json()["programs"][0]["times"]
+        assert first["lathe"]["cutting_s"] > first["live"]["cutting_s"] * 3.9
+        assert self.post(client, [{"key": "a", "limits": self.LIMITS, "live_limit_rpm": 0}]).status_code == 422
 
     def test_refuses_bad_machines(self, client):
         assert self.post(client, "not json").status_code == 422

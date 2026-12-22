@@ -85,6 +85,7 @@ export interface NcGenerated {
     label: string;
     rpm: number;
     rpmTo?: number;
+    rpmWanted?: number;
     feedMmMin: number;
     vc?: number;
     fz?: number;
@@ -742,6 +743,7 @@ export interface ToolSheetRow {
   teeth: number | null;
   rpm: number | null;
   rpmTo: number | null;
+  rpmWanted: number | null;
   feedMmMin: number | null;
   vc: number | null;
   fz: number | null;
@@ -767,6 +769,7 @@ export function toolSheet(
       teeth: null,
       rpm: null,
       rpmTo: null,
+      rpmWanted: null,
       feedMmMin: null,
       vc: null,
       fz: null,
@@ -795,6 +798,7 @@ export function toolSheet(
         feedMmMin: t.feedMmMin,
       });
       row.rpmTo = t.rpmTo != null && t.rpmTo !== t.rpm ? t.rpmTo : null;
+      row.rpmWanted = t.rpmWanted != null && t.rpmWanted > 0 ? t.rpmWanted : null;
       const positive = (v: number | undefined): number | null =>
         v != null && v > 0 ? v : null;
       Object.assign(row, {
@@ -808,6 +812,13 @@ export function toolSheet(
   return [...rows.values()].sort(
     (a, b) => Number(a.tool) - Number(b.tool) || a.tool.localeCompare(b.tool),
   );
+}
+
+export function spindleHeldFrom(
+  row: Pick<ToolSheetRow, 'rpm' | 'rpmTo' | 'rpmWanted'>,
+): number | null {
+  if (row.rpm == null || row.rpmWanted == null || row.rpmTo != null) return null;
+  return row.rpmWanted > row.rpm * 1.005 ? row.rpmWanted : null;
 }
 
 export function toolSpeedText(row: Pick<ToolSheetRow, 'rpm' | 'rpmTo' | 'feedMmMin'>): {

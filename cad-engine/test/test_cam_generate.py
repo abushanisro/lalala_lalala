@@ -204,7 +204,7 @@ class TestRoute:
         r = self.post(client, self.step_bytes(tmp_path_factory))
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["version"] == planner.VERSION == "cam-gen-23"
+        assert body["version"] == planner.VERSION == "cam-gen-24"
         assert all(o["operation"] in MILL_OPERATIONS for p in body["programs"] for o in p["operations"])
         assert all(len(p["operations"]) == p["gcode"].count(" M06") for p in body["programs"])
         assert [p["name"] for p in body["programs"]][:2] == ["SETUP 1 - TOP", "SETUP 2 - BOTTOM, FLIPPED"]

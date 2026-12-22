@@ -49,6 +49,13 @@ export function maxSpindleRpm(
   return Number.isFinite(v) && v >= 100 ? v : null;
 }
 
+export function liveToolSpindleRpm(
+  specs: Record<string, unknown> | null | undefined,
+): number | null {
+  const v = Number(specs?.live_tooling_speed_rpm);
+  return Number.isFinite(v) && v >= 100 ? v : null;
+}
+
 export function spindlePowerKw(
   specs: Record<string, unknown> | null | undefined,
 ): number | null {

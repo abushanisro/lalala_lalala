@@ -1,4 +1,4 @@
-import { maxSpindleRpm } from './cutting-group';
+import { liveToolSpindleRpm, maxSpindleRpm } from './cutting-group';
 
 export type MachineValueBasis =
   'machine_data' | 'manufacturer' | 'assumption' | 'calculated';
@@ -28,6 +28,7 @@ export interface NcMachine {
     thread_s?: number;
   };
   spindleLimitRpm: number | null;
+  liveToolLimitRpm: number | null;
   sources: Record<string, MachineValue>;
 }
 
@@ -157,6 +158,9 @@ export function ncMachineOf(record: MachineRecordLike): NcMachine | null {
       change_travel_mm: changeTravel,
     },
     spindleLimitRpm: maxSpindleRpm(specs),
+    liveToolLimitRpm: ncKindsOf(record.machine_class).includes('lathe')
+      ? liveToolSpindleRpm(specs)
+      : null,
     sources,
   };
 }
@@ -222,6 +226,7 @@ export function ncWireMachineOf(record: MachineRecordLike): NcMachine | null {
       thread_s: threading,
     },
     spindleLimitRpm: null,
+    liveToolLimitRpm: null,
     sources: {
       rapid_mm_min:
         stated != null
@@ -276,11 +281,11 @@ export const NC_PROGRAM_EXTENSIONS = [
   '.spf',
 ];
 
-export const NC_TIMING_VERSION = 'nc-time-7';
+export const NC_TIMING_VERSION = 'nc-time-8';
 export const CAM_SETUP_ORDER = 'cam-setup-3';
 
 export function ncMachineFingerprint(
-  machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm'>,
+  machine: Pick<NcMachine, 'limits' | 'spindleLimitRpm' | 'liveToolLimitRpm'>,
   setups: readonly (readonly number[])[] | null = null,
 ): string {
   return JSON.stringify({
@@ -288,6 +293,7 @@ export function ncMachineFingerprint(
     keeps: 'cutting_s+split',
     ...machine.limits,
     spindleLimitRpm: machine.spindleLimitRpm,
+    liveToolLimitRpm: machine.liveToolLimitRpm,
     ...(setups ? { order: CAM_SETUP_ORDER, setups } : {}),
   });
 }
