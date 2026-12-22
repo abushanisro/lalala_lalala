@@ -307,7 +307,6 @@ function mandrel(
     cutOff: 'saw',
     remnantMm: stock.remnantMm,
     allowanceMm: null,
-    snap: null,
   });
   if (!isStockOption(option))
     return none(

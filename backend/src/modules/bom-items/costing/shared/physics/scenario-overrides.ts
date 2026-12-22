@@ -176,12 +176,6 @@ export function resolveScenarioStockAllowanceMm(
   return nonNegative(scenarioOverrides?.['stockAllowanceMm']);
 }
 
-export function resolveScenarioStockSnap(
-  scenarioOverrides: Record<string, unknown> | null | undefined,
-): boolean | null {
-  return flag(scenarioOverrides?.['stockSnap']);
-}
-
 export function resolveScenarioStockRemnantMm(
   scenarioOverrides: Record<string, unknown> | null | undefined,
 ): number | null {

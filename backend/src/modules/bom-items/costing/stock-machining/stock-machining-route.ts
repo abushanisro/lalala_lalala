@@ -1,6 +1,12 @@
 import { loadStockMachiningCalculatorSpec } from './calculators/stock-machining-calculator-spec';
 import { machineValue, type SandMachine } from '../casting/sand/sand-machines';
+import {
+  calculationRef,
+  inputStep,
+  resultStep,
+} from '../machining/calculators/machining-source-refs';
 import { fail, routeKit } from '../shared/calculators/route-kit';
+import { derivedSeed, seedStep } from '../shared/calculators/seed-refs';
 import { STOCK_MACHINING_PROCESS_GROUP } from '../shared/core/part-family-process-group';
 import {
   sawBundle,
@@ -11,14 +17,14 @@ import {
   type SawStock,
 } from '../stock/band-saw';
 import { BAND_SAW_CUT_SOURCE } from '../stock/stock-research';
+import {
+  allowanceVariables,
+  type AllowanceSide,
+  type StockOption,
+  type StockPart,
+} from '../stock/stock-selection';
 
 import type { ProcessLineCost, SourceRef } from '../../dto/cost-breakdown.dto';
-import {
-  calculationRef,
-  inputStep,
-  resultStep,
-} from '../machining/calculators/machining-source-refs';
-import { derivedSeed, seedStep } from '../shared/calculators/seed-refs';
 import type { CostContext } from '../casting/casting-finishing';
 import type { SandReference } from '../casting/sand/sand-reference';
 import type {
@@ -27,7 +33,7 @@ import type {
   ReferenceCalculatorDef,
 } from '../shared/calculators/reference-calculator';
 import type { StockReference } from '../stock/stock-reference';
-import type { StockOption, StockPart } from '../stock/stock-selection';
+
 
 export { STOCK_MACHINING_PROCESS_GROUP };
 export const STOCK_MACHINING_DOMAIN = 'stock_machining';
@@ -137,71 +143,103 @@ function sizeSeeds(inp: StockMachiningInput): Record<string, CalcSeed> {
   const { option, part, stock } = inp;
   const hex = option.form === 'hex_bar';
   const round = option.form === 'round_bar' || option.form === 'round_tube';
-  const outside = hex
+  const width = hex
     ? (part.hexAcrossFlatsMm ?? part.roundOdMm)
     : round
       ? part.roundOdMm
-      : Math.max(part.widthMm, part.heightMm);
-  const rule = hex ? stock.hexAllowance : stock.allowance;
-  const ruled = Math.min(
-    rule.maxMm,
-    Math.max(rule.minMm, (rule.percent / 100) * outside),
-  );
-  const set = Math.abs(option.allowancePerSideMm - ruled) > 1e-9;
-  const variableSeed = (value: number, name: string): CalcSeed => ({
-    value,
-    source: `Stock Machining variable ${name}`,
-    ref: { kind: 'variable', domain: STOCK_DOMAIN, name },
+      : part.widthMm;
+  const height = hex || round ? width : part.heightMm;
+  const variables = allowanceVariables(option.form, part);
+  const variableRef = (name: string): SourceRef => ({
+    kind: 'variable',
+    domain: STOCK_DOMAIN,
+    name,
   });
-  const guideSeed = (value: number, source: string, label: string): CalcSeed =>
-    derivedSeed(value, source, label, [
+  const allowanceSeed = (side: AllowanceSide, label: string): CalcSeed => {
+    const value = option.allowance[side];
+    if (option.allowance.setInCostGuide)
+      return derivedSeed(
+        value,
+        'the stock on each side and each end set in the Cost Guide (mm)',
+        label,
+        [
+          inputStep('Stock on each side', 'mm', value, 'set in the Cost Guide'),
+          resultStep(label, 'mm', value, 'set in the Cost Guide'),
+        ],
+      );
+    const name = variables[side];
+    if (name !== 'hexPercentStockAllowance')
+      return {
+        value,
+        source: `Stock Machining variable ${name} (mm)`,
+        ref: variableRef(name),
+      };
+    return derivedSeed(value, "the data's hex rule on the flats (mm)", label, [
       inputStep(
-        'Stock on each side',
-        'mm',
-        option.allowancePerSideMm,
-        'set in the Cost Guide',
+        'Hex Percent',
+        '%',
+        stock.hexAllowance.percent,
+        'Stock Machining variable hexPercentStockAllowance',
+        variableRef('hexPercentStockAllowance'),
       ),
-      resultStep(label, null, value, source),
-    ]);
-  const outsideSource = hex
-    ? "the part's width across flats (mm)"
-    : round
-      ? "the part's largest diameter (mm)"
-      : "the larger side of the part's section (mm)";
-  return {
-    outside_size_mm: derivedSeed(outside, outsideSource, 'Outside size', [
-      ...stockPartSteps(part),
+      inputStep(
+        'Least',
+        'mm',
+        stock.hexAllowance.minMm,
+        'Stock Machining variable hexMinStockWidthAllowance',
+        variableRef('hexMinStockWidthAllowance'),
+      ),
+      inputStep(
+        'Most',
+        'mm',
+        stock.hexAllowance.maxMm,
+        'Stock Machining variable maxStockAllowance',
+        variableRef('maxStockAllowance'),
+      ),
+      inputStep('Width across flats', 'mm', width, "the part's width across flats"),
       resultStep(
-        'Outside Size',
+        label,
         'mm',
-        outside,
-        hex
-          ? '{Width across flats}'
-          : round
-            ? '{Round OD}'
-            : 'max({Section width}, {Section height})',
+        value,
+        'min({Most}, max({Least}, {Hex Percent} / 100 * {Width across flats}))',
       ),
-    ]),
-    allowance_percent: set
-      ? guideSeed(0, 'set in the Cost Guide', 'Allowance Percent')
-      : variableSeed(
-          rule.percent,
-          hex ? 'hexPercentStockAllowance' : 'percentStockAllowance',
-        ),
-    allowance_min_mm: set
-      ? guideSeed(
-          option.allowancePerSideMm,
-          'the stock on each side set in the Cost Guide (mm)',
-          'Least Allowance',
-        )
-      : variableSeed(rule.minMm, hex ? 'hexMinStockWidthAllowance' : 'minStockAllowance'),
-    allowance_max_mm: set
-      ? guideSeed(
-          option.allowancePerSideMm,
-          'the stock on each side set in the Cost Guide (mm)',
-          'Most Allowance',
-        )
-      : variableSeed(rule.maxMm, 'maxStockAllowance'),
+    ]);
+  };
+  const side = (value: number, source: string, label: string, formula: string) =>
+    derivedSeed(value, source, label, [
+      ...stockPartSteps(part),
+      resultStep(label, 'mm', value, formula),
+    ]);
+  return {
+    part_length_mm: side(
+      part.lengthMm,
+      "the part's length along the stock (mm)",
+      'Length',
+      '{Length}',
+    ),
+    part_width_mm: side(
+      width,
+      hex
+        ? "the part's width across flats (mm)"
+        : round
+          ? "the part's largest diameter (mm)"
+          : "the larger side of the part's section (mm)",
+      'Width',
+      hex ? '{Width across flats}' : round ? '{Round OD}' : '{Section width}',
+    ),
+    part_height_mm: side(
+      height,
+      hex
+        ? "the part's width across flats (mm)"
+        : round
+          ? "the part's largest diameter (mm)"
+          : "the smaller side of the part's section (mm)",
+      'Height',
+      hex ? '{Width across flats}' : round ? '{Round OD}' : '{Section height}',
+    ),
+    end_allowance_mm: allowanceSeed('endMm', 'End Allowance'),
+    width_allowance_mm: allowanceSeed('widthMm', 'Width Allowance'),
+    height_allowance_mm: allowanceSeed('heightMm', 'Height Allowance'),
   };
 }
 
@@ -354,15 +392,14 @@ export function buildStockMachiningQuote(inp: StockMachiningInput): StockMachini
           steps: size.run.trace,
         }
       : undefined;
-  const stockSizeRef = option.snapped
-    ? {
-        kind: 'lookup' as const,
-        domain: STOCK_DOMAIN,
-        table: 'tblPreferredSizes',
-        column: 'sizeMm',
-        row: { sizeMm: option.aMm },
-      }
-    : undefined;
+  const preferredSize = (sizeMm: number): SourceRef => ({
+    kind: 'lookup',
+    domain: STOCK_DOMAIN,
+    table: 'tblPreferredSizes',
+    column: 'sizeMm',
+    row: { sizeMm },
+  });
+  const stockSizeRef = preferredSize(option.aMm);
   const fact = (
     value: number,
     source: string,
@@ -388,18 +425,41 @@ export function buildStockMachiningQuote(inp: StockMachiningInput): StockMachini
   const blankSteps = () => [
     ...stockPartSteps(part),
     inputStep(
-      'Stock on each side',
+      'Stock on each end',
       'mm',
-      option.allowancePerSideMm,
+      option.allowance.endMm,
       STOCK_MACHINING_CALC.size,
       sizeRef,
     ),
     inputStep(
-      'Stock on each end',
+      'Stock on each side of the width',
       'mm',
-      option.endAllowanceMm,
+      option.allowance.widthMm,
       STOCK_MACHINING_CALC.size,
       sizeRef,
+    ),
+    inputStep(
+      'Stock on each face of the height',
+      'mm',
+      option.allowance.heightMm,
+      STOCK_MACHINING_CALC.size,
+      sizeRef,
+    ),
+  ];
+  const preferredSide = (
+    label: string,
+    requiredMm: number,
+    boughtMm: number,
+    required: string,
+  ) => [
+    ...blankSteps(),
+    inputStep(`Required ${label}`, 'mm', requiredMm, required, sizeRef),
+    inputStep(
+      `Preferred ${label}`,
+      'mm',
+      boughtMm,
+      'tblPreferredSizes: the first preferred size at least the size required',
+      preferredSize(boughtMm),
     ),
   ];
   const dropoff = option.roughing;
@@ -419,17 +479,24 @@ export function buildStockMachiningQuote(inp: StockMachiningInput): StockMachini
               option.blank.lengthMm,
               dropoff
                 ? `the rectangle round the ${milled ? "part's outline" : 'cut blank'}, its length (mm): what is nested`
-                : "the part's length plus the stock on each end (mm)",
+                : "the preferred length at least the part's length plus the stock on each end (mm)",
               'Blank length',
               [
-                ...blankSteps(),
+                ...(dropoff
+                  ? blankSteps()
+                  : preferredSide(
+                      'Length',
+                      option.requiredLengthMm,
+                      option.blank.lengthMm,
+                      '{Length} + 2 * {Stock on each end}',
+                    )),
                 resultStep(
                   'Blank Length',
                   'mm',
                   option.blank.lengthMm,
                   dropoff
                     ? `the rectangle round the ${milled ? "part's outline" : 'cut blank'}, its length`
-                    : '{Length} + 2 * {Stock on each end}',
+                    : '{Preferred Length}',
                 ),
               ],
             ),
@@ -437,46 +504,43 @@ export function buildStockMachiningQuote(inp: StockMachiningInput): StockMachini
               option.blank.widthMm ?? 0,
               dropoff
                 ? `the rectangle round the ${milled ? "part's outline" : 'cut blank'}, its width (mm): what is nested`
-                : "the part's width plus the stock on each side (mm)",
+                : "the preferred width at least the part's width plus the stock on each side (mm)",
               'Blank width',
               [
-                ...blankSteps(),
+                ...(dropoff
+                  ? blankSteps()
+                  : preferredSide(
+                      'Width',
+                      option.requiredBMm ?? option.blank.widthMm ?? 0,
+                      option.blank.widthMm ?? 0,
+                      '{Section width} + 2 * {Stock on each side of the width}',
+                    )),
                 resultStep(
                   'Blank Width',
                   'mm',
                   option.blank.widthMm ?? 0,
                   dropoff
                     ? `the rectangle round the ${milled ? "part's outline" : 'cut blank'}, its width`
-                    : '{Section width} + 2 * {Stock on each side}',
+                    : '{Preferred Width}',
                 ),
               ],
             ),
             thickness_mm: derivedSeed(
               option.blank.thicknessMm ?? 0,
-              option.snapped
-                ? `the plate: ${option.sizeLabel}`
-                : "the part's height plus the stock on each face (mm)",
+              `the plate: ${option.sizeLabel}`,
               'Plate thickness',
               [
-                ...blankSteps(),
-                ...(option.snapped
-                  ? [
-                      inputStep(
-                        'Plate',
-                        'mm',
-                        option.aMm,
-                        `tblPreferredSizes: ${option.sizeLabel}`,
-                        stockSizeRef,
-                      ),
-                    ]
-                  : []),
+                ...preferredSide(
+                  'Thickness',
+                  option.requiredAMm,
+                  option.aMm,
+                  '{Section height} + 2 * {Stock on each face of the height}',
+                ),
                 resultStep(
                   'Thickness',
                   'mm',
                   option.blank.thicknessMm ?? 0,
-                  option.snapped
-                    ? 'the preferred plate at least {Section height} + 2 * {Stock on each side}'
-                    : '{Section height} + 2 * {Stock on each side}',
+                  '{Preferred Thickness}',
                 ),
               ],
             ),
@@ -545,20 +609,20 @@ export function buildStockMachiningQuote(inp: StockMachiningInput): StockMachini
             price_per_kg: priceSeed,
           })
         : kit.run(STOCK_MACHINING_CALC.bar, null, {
-            part_length_mm: derivedSeed(
-              part.lengthMm,
-              `the part's length along the stock (mm; ${part.source})`,
-              'Part length',
+            piece_length_mm: derivedSeed(
+              option.blank.lengthMm,
+              "the piece cut for the part: the preferred length at least its length plus the stock on each end (mm)",
+              'Piece length',
               [
-                ...stockPartSteps(part),
-                resultStep('Part Length', 'mm', part.lengthMm, '{Length}'),
+                ...preferredSide(
+                  'Length',
+                  option.requiredLengthMm,
+                  option.blank.lengthMm,
+                  '{Length} + 2 * {Stock on each end}',
+                ),
+                resultStep('Piece Length', 'mm', option.blank.lengthMm, '{Preferred Length}'),
               ],
             ),
-            end_allowance_mm: {
-              value: option.endAllowanceMm,
-              source: 'the stock faced off each end (mm)',
-              ...(sizeRef ? { ref: sizeRef } : {}),
-            },
             cut_width_mm:
               inp.cutOff === 'saw'
                 ? {
@@ -580,9 +644,7 @@ export function buildStockMachiningQuote(inp: StockMachiningInput): StockMachini
                   'Stock size',
                   'mm',
                   option.bMm != null ? `${option.aMm} x ${option.bMm}` : option.aMm,
-                  option.snapped
-                    ? `tblPreferredSizes: ${option.sizeLabel}`
-                    : 'the section needed (not snapped)',
+                  `tblPreferredSizes: ${option.sizeLabel}`,
                   stockSizeRef,
                 ),
                 inputStep(
@@ -599,7 +661,7 @@ export function buildStockMachiningQuote(inp: StockMachiningInput): StockMachini
                 ),
               ],
             ),
-            bar_end_mm: /stockBarEndRemnant/.test(inp.remnant.source)
+            bar_end_mm: inp.remnant.source.includes('stockBarEndRemnant')
               ? {
                   value: inp.remnant.mm,
                   source: inp.remnant.source,
@@ -667,7 +729,7 @@ export function buildStockMachiningQuote(inp: StockMachiningInput): StockMachini
           '%',
           "what the chips sell for, of the stock's price",
         ),
-        scrap_recovery_percent: /scrapRecoveryPercent/.test(inp.scrapRecovery.source)
+        scrap_recovery_percent: inp.scrapRecovery.source.includes('scrapRecoveryPercent')
           ? {
               value: inp.scrapRecovery.percent,
               source: inp.scrapRecovery.source,
@@ -756,23 +818,12 @@ export function buildStockMachiningQuote(inp: StockMachiningInput): StockMachini
           machineName: m.name,
           column,
         });
-        const sizeRef: SourceRef | undefined = option.snapped
-          ? {
-              kind: 'lookup',
-              domain: STOCK_DOMAIN,
-              table: 'tblPreferredSizes',
-              column: 'sizeMm',
-              row: { sizeMm: option.aMm },
-            }
-          : undefined;
         const stockStep = inputStep(
           'Stock',
           null,
           option.sizeLabel,
-          option.snapped
-            ? 'The stock chosen for the part: a preferred size (tblPreferredSizes)'
-            : 'The stock chosen for the part',
-          sizeRef,
+          'The stock chosen for the part: a preferred size (tblPreferredSizes)',
+          stockSizeRef,
         );
         return kit.timed(
           'Band Saw',

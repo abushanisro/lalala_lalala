@@ -1522,9 +1522,14 @@ export interface CostSummaryDto {
       boughtBMm: number | null;
       requiredAMm: number;
       requiredBMm: number | null;
-      allowancePerSideMm: number;
+      requiredLengthMm?: number;
+      allowance?: {
+        endMm: number;
+        widthMm: number;
+        heightMm: number;
+        setInCostGuide: boolean;
+      };
       endAllowanceMm: number;
-      snapped: boolean;
       unitSystem: string;
       piece: { lengthMm: number; widthMm: number | null; thicknessMm: number | null };
       cutWidthMm: number;

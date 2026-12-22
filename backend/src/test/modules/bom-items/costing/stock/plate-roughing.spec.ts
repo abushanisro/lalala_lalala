@@ -33,7 +33,6 @@ const US: StockSettings = {
   cutOff: 'saw',
   remnantMm: 152.4,
   allowanceMm: null,
-  snap: null,
 };
 
 const STIFFNER: StockPart = {
@@ -186,12 +185,15 @@ describe('Perimeter Milling with Drop-off', () => {
   });
 
   it("leaves the outline through the plate's thickness for the mill, and buys a fortieth of the plate", () => {
-    expect(milled.piece.thicknessMm).toBe(12.7);
-    expect(milled.piece.volumeMm3).toBeCloseTo(64244.22, 6);
+    expect(milled.piece.thicknessMm).toBe(14.2875);
+    expect(milled.piece.volumeMm3).toBeCloseTo(5058.6 * 14.2875, 6);
     expect(milled.piece.perimeterMm).toBe(397.81);
     expect(milled.piece.rect).toEqual({ lengthMm: 159.5, widthMm: 42 });
-    expect(milled.purchasedVolumeMm3).toBeCloseTo(132735.2184, 4);
-    expect(milled.utilizationPct).toBeCloseTo(11.4577, 3);
+    expect(milled.purchasedVolumeMm3).toBeCloseTo((914.4 * 457.2 * 14.2875) / 40, 4);
+    expect(milled.utilizationPct).toBeCloseTo(
+      (15208.37 / ((914.4 * 457.2 * 14.2875) / 40)) * 100,
+      6,
+    );
     expect(milled.cut).toEqual({ lengthMm: 407.81, pierces: 1 });
   });
 
@@ -310,15 +312,17 @@ describe('Plate Cutting with Drop-off', () => {
 
   it("cuts the outline grown by the stock allowance, from one pierce, with the process's lead-in", () => {
     const laser = cut('Laser Cut');
-    expect(laser.piece.perimeterMm).toBeCloseTo(411.0047, 4);
-    expect(laser.piece.areaMm2).toBeCloseTo(5907.8554, 4);
-    expect(laser.piece.rect.lengthMm).toBeCloseTo(163.7, 9);
-    expect(laser.piece.rect.widthMm).toBeCloseTo(46.2, 9);
-    expect(laser.piece.volumeMm3).toBeCloseTo(75029.76, 1);
-    expect(laser.cut.lengthMm).toBeCloseTo(421.0047, 4);
-    expect(cut('Plasma Cut').cut.lengthMm).toBeCloseTo(414.1797, 4);
-    expect(cut('Oxyfuel Cut').cut.lengthMm).toBeCloseTo(436.0047, 4);
-    expect(cut('Waterjet Cut').cut.lengthMm).toBeCloseTo(416.0047, 4);
+    const grownPerimeter = 397.81 + 2 * Math.PI * 5;
+    const grownArea = 5058.6 + 397.81 * 5 + Math.PI * 5 ** 2;
+    expect(laser.piece.perimeterMm).toBeCloseTo(grownPerimeter, 9);
+    expect(laser.piece.areaMm2).toBeCloseTo(grownArea, 9);
+    expect(laser.piece.rect.lengthMm).toBeCloseTo(169.5, 9);
+    expect(laser.piece.rect.widthMm).toBeCloseTo(52, 9);
+    expect(laser.piece.volumeMm3).toBeCloseTo(grownArea * 14.2875, 6);
+    expect(laser.cut.lengthMm).toBeCloseTo(grownPerimeter + 10, 9);
+    expect(cut('Plasma Cut').cut.lengthMm).toBeCloseTo(grownPerimeter + 3.175, 9);
+    expect(cut('Oxyfuel Cut').cut.lengthMm).toBeCloseTo(grownPerimeter + 25, 9);
+    expect(cut('Waterjet Cut').cut.lengthMm).toBeCloseTo(grownPerimeter + 5, 9);
     for (const process of PLATE_CUT_PROCESSES) expect(cut(process).cut.pierces).toBe(1);
   });
 
@@ -328,35 +332,36 @@ describe('Plate Cutting with Drop-off', () => {
       along: 5,
       across: 7,
       rotated: false,
-      gapMm: 13,
+      gapMm: 15,
       edgeMm: 0,
     });
     expect(cut('Plasma Cut').nest).toEqual({
-      partsPerPlate: 26,
-      along: 13,
-      across: 2,
-      rotated: true,
-      gapMm: 26,
-      edgeMm: 0,
-    });
-    expect(cut('Oxyfuel Cut').nest).toEqual({
       partsPerPlate: 22,
       along: 11,
       across: 2,
       rotated: true,
-      gapMm: 39,
+      gapMm: 30,
+      edgeMm: 0,
+    });
+    expect(cut('Oxyfuel Cut').nest).toEqual({
+      partsPerPlate: 20,
+      along: 4,
+      across: 5,
+      rotated: false,
+      gapMm: 45,
       edgeMm: 0,
     });
     expect(cut('Waterjet Cut').nest).toEqual({
-      partsPerPlate: 45,
+      partsPerPlate: 40,
       along: 5,
-      across: 9,
+      across: 8,
       rotated: false,
       gapMm: 5.08,
       edgeMm: 0,
     });
-    expect(cut('Laser Cut').purchasedVolumeMm3).toBeCloseTo(5309408.736 / 35, 4);
-    expect(cut('Plasma Cut').purchasedVolumeMm3).toBeCloseTo(5309408.736 / 26, 4);
+    const plateVolume = 914.4 * 457.2 * 14.2875;
+    expect(cut('Laser Cut').purchasedVolumeMm3).toBeCloseTo(plateVolume / 35, 4);
+    expect(cut('Plasma Cut').purchasedVolumeMm3).toBeCloseTo(plateVolume / 22, 4);
   });
 
   it('cuts a blank the standard plate cannot hold from a plate of its own size, as a sawn blank is', () => {
@@ -369,22 +374,22 @@ describe('Plate Cutting with Drop-off', () => {
     };
     const d = cut('Plasma Cut', plateOf(long), long, outline);
     expect(d.plate.virtual).toBe(true);
-    expect(d.plate.lengthMm).toBeCloseTo(954.2, 9);
-    expect(d.plate.widthMm).toBeCloseTo(46.2, 9);
+    expect(d.plate.lengthMm).toBeCloseTo(960, 9);
+    expect(d.plate.widthMm).toBeCloseTo(52, 9);
     expect(d.nest.partsPerPlate).toBe(1);
-    expect(d.purchasedVolumeMm3).toBeCloseTo(954.2 * 46.2 * 12.7, 4);
+    expect(d.purchasedVolumeMm3).toBeCloseTo(960 * 52 * 14.2875, 4);
     expect(d.notes[0]).toContain(
       'is larger than the standard 914.4 x 457.2 mm plate: priced as a plate cut to the blank',
     );
   });
 
-  it('with no allowance cuts the outline itself', () => {
-    const exact = plateOf(STIFFNER, { ...US, allowanceMm: 0, snap: false });
+  it('with no allowance cuts the outline itself, out of the next preferred plate', () => {
+    const exact = plateOf(STIFFNER, { ...US, allowanceMm: 0 });
     const d = cut('Laser Cut', exact);
     expect(d.piece.perimeterMm).toBe(397.81);
     expect(d.piece.areaMm2).toBe(5058.6);
-    expect(d.piece.thicknessMm).toBe(8);
-    expect(d.nest.gapMm).toBe(8);
+    expect(d.piece.thicknessMm).toBe(9.525);
+    expect(d.nest.gapMm).toBe(partSpacingMm(ROUGHING.partSpacing, 'Laser Cut', 9.525));
   });
 
   it("cannot be cut by a process the spacing table does not list at the plate's thickness", () => {
@@ -404,17 +409,17 @@ describe('Plate Cutting with Drop-off', () => {
         process: 'Laser Cut',
       }),
     ).toEqual({
-      unavailable: 'tblPartSpacing lists no Laser Cut spacing for 12.7 mm plate',
+      unavailable: 'tblPartSpacing lists no Laser Cut spacing for 14.288 mm plate',
     });
   });
 
   it('says what cuts it, how it is nested, and that the kerf variables are not used', () => {
     const d = cut('Plasma Cut');
     expect(d.notes[0]).toContain(
-      "Plasma Cut cuts the part's outline, with the 2.1 mm stock allowance left on it, out of the 12.7 mm plate",
+      "Plasma Cut cuts the part's outline, with the 5 mm stock allowance left on it, out of the 14.288 mm plate",
     );
     expect(d.notes[0]).toContain(
-      '26 per 914.4 x 457.2 mm plate, 26 mm between two parts (tblPartSpacing)',
+      '22 per 914.4 x 457.2 mm plate, 30 mm between two parts (tblPartSpacing)',
     );
     expect(d.notes[0]).toContain(
       'plus 3.175 mm of lead-in and lead-out (defaultPlasmaPerimeterAllowance), from one pierce',
@@ -448,13 +453,13 @@ describe('roughedOption', () => {
     );
     const o = roughedOption(PLATE, d, STOCK, sizes);
     expect(o.form).toBe('plate');
-    expect(o.aMm).toBe(12.7);
-    expect(o.allowancePerSideMm).toBe(PLATE.allowancePerSideMm);
-    expect(o.sizeLabel).toBe('1/2" plate, 159.5 x 42 mm outline');
+    expect(o.aMm).toBe(14.2875);
+    expect(o.allowance).toEqual(PLATE.allowance);
+    expect(o.sizeLabel).toBe('9/16" plate, 159.5 x 42 mm outline');
     expect(o.blank).toEqual({
       lengthMm: 159.5,
       widthMm: 42,
-      thicknessMm: 12.7,
+      thicknessMm: 14.2875,
       volumeMm3: d.piece.volumeMm3,
     });
     expect(o.cutWidthMm).toBe(10);
@@ -469,10 +474,10 @@ describe('roughedOption', () => {
     expect(o.roughing).toBe(d);
     expect(o.notes).toEqual(d.notes);
     expect(PLATE.roughing).toBeUndefined();
-    expect(PLATE.sizeLabel).toBe('1/2" plate, 163.7 x 46.2 mm blank');
+    expect(PLATE.sizeLabel).toBe('9/16" plate, 7" x 2.25" blank');
   });
 
-  it("names a cut blank, and a plate of the part's own thickness by its millimetres", () => {
+  it("names a cut blank, and a billet's plate by its preferred thickness as a plate's", () => {
     const d = dropoff(
       plateCutStock({
         option: PLATE,
@@ -484,7 +489,7 @@ describe('roughedOption', () => {
       }),
     );
     expect(roughedOption(PLATE, d, STOCK, sizes).sizeLabel).toBe(
-      '1/2" plate, 163.7 x 46.2 mm cut blank',
+      '9/16" plate, 169.5 x 52 mm cut blank',
     );
     const billet = plateOf(STIFFNER, US, 'billet');
     const b = dropoff(
@@ -497,8 +502,9 @@ describe('roughedOption', () => {
         process: 'Laser Cut',
       }),
     );
+    expect(billet.sizeLabel).toBe('7" x 2.25" x 9/16" billet');
     expect(roughedOption(billet, b, STOCK, sizes).sizeLabel).toBe(
-      '12.2 mm plate, 163.7 x 46.2 mm cut blank',
+      '9/16" plate, 169.5 x 52 mm cut blank',
     );
   });
 
@@ -512,8 +518,8 @@ describe('roughedOption', () => {
     };
     const option = plateOf(long, { ...US, allowanceMm: 3 });
     expect(option.notes).toEqual([
-      'Stock on each side set in the Cost Guide: 3 mm.',
-      'The 956 x 48 mm blank is larger than the standard 914.4 x 457.2 mm plate: priced as a plate cut to the blank.',
+      'Stock on each side and each end set in the Cost Guide: 3 mm.',
+      'The 965.2 x 50.8 mm blank is larger than the standard 914.4 x 457.2 mm plate: priced as a plate cut to the blank.',
     ]);
     const d = dropoff(
       plateCutStock({
@@ -526,7 +532,9 @@ describe('roughedOption', () => {
       }),
     );
     const o = roughedOption(option, d, STOCK, sizes);
-    expect(o.notes[0]).toBe('Stock on each side set in the Cost Guide: 3 mm.');
+    expect(o.notes[0]).toBe(
+      'Stock on each side and each end set in the Cost Guide: 3 mm.',
+    );
     expect(
       o.notes.filter((n) => n.includes('priced as a plate cut to the blank')),
     ).toHaveLength(1);

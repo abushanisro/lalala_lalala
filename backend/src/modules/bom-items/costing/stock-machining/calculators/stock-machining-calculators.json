@@ -73,7 +73,81 @@
           "unit": "mm",
           "formula": "{Outside Size} + 2 * {Allowance}"
         }
-      ]
+      ],
+      "supersededBy": 1281
+    },
+    {
+      "key": "stock_machining.stock_size",
+      "name": "Stock Machining - Stock Size",
+      "operations": [],
+      "helper": true,
+      "output": "Required Width",
+      "results": [
+        "Required Length",
+        "Required Height"
+      ],
+      "description": "The stock a part needs: each side of the part plus the stock left on each side of it. The project owner's rule of 2026-12-21: stockLengthWidthAllowance (5 mm) on each end of the part's length and on each side of its width, stockThicknessAllowance (2.5 mm) on each face of its thinnest side. A round bar or tube takes stockThicknessAllowance on each side of its diameter; a hex bar takes the data's hex rule on its flats (hexPercentStockAllowance and hexMinStockWidthAllowance: none). The Cost Guide's allowance replaces all of them. Every side is then bought in the next preferred size at or above it (tblPreferredSizes: inch sizes in USA, metric elsewhere): the bar's section, the plate's thickness, the blank's length and width and the piece cut from a bar.",
+      "fields": [
+        {
+          "name": "Length",
+          "unit": "mm",
+          "source": {
+            "engine": "part_length_mm (the part's length along the stock)"
+          }
+        },
+        {
+          "name": "Width",
+          "unit": "mm",
+          "source": {
+            "engine": "part_width_mm (the part's largest diameter, its width across flats, or its section's larger side)"
+          }
+        },
+        {
+          "name": "Height",
+          "unit": "mm",
+          "source": {
+            "engine": "part_height_mm (its section's smaller side; for round and hex bar its diameter or width across flats again)"
+          }
+        },
+        {
+          "name": "End Allowance",
+          "unit": "mm",
+          "source": {
+            "engine": "end_allowance_mm (stockLengthWidthAllowance; stockThicknessAllowance when the length is the part's thinnest side; the Cost Guide's when set)"
+          }
+        },
+        {
+          "name": "Width Allowance",
+          "unit": "mm",
+          "source": {
+            "engine": "width_allowance_mm (stockLengthWidthAllowance; stockThicknessAllowance on a round bar's diameter; the hex rule on a hex bar's flats; the Cost Guide's when set)"
+          }
+        },
+        {
+          "name": "Height Allowance",
+          "unit": "mm",
+          "source": {
+            "engine": "height_allowance_mm (stockThicknessAllowance on the part's thinnest side, else stockLengthWidthAllowance; as the width for round and hex bar; the Cost Guide's when set)"
+          }
+        },
+        {
+          "name": "Required Length",
+          "unit": "mm",
+          "formula": "{Length} + 2 * {End Allowance}"
+        },
+        {
+          "name": "Required Width",
+          "unit": "mm",
+          "formula": "{Width} + 2 * {Width Allowance}"
+        },
+        {
+          "name": "Required Height",
+          "unit": "mm",
+          "formula": "{Height} + 2 * {Height Allowance}"
+        }
+      ],
+      "version": 2,
+      "migration": 1281
     },
     {
       "key": "stock_machining.bar_stock",
@@ -175,7 +249,99 @@
           "unit": "USD",
           "formula": "{Mass per Part} * {Price per kg}"
         }
-      ]
+      ],
+      "supersededBy": 1281
+    },
+    {
+      "key": "stock_machining.bar_stock",
+      "name": "Stock Machining - Bar Stock",
+      "operations": [],
+      "helper": true,
+      "output": "Material Cost",
+      "results": [
+        "Parts per Bar",
+        "Mass per Part",
+        "Piece Mass"
+      ],
+      "description": "The bar bought per part. The piece cut for a part is a preferred length: the next size in tblPreferredSizes at or above the part's length plus the stock on each end (Stock Machining - Stock Size: Required Length; the project owner's rule of 2026-12-21). A bar (standardStockLength) is cut into as many pieces as fit after the end that makes no part, one cut between pieces (the band saw's kerf, bandSawKerf; a parting tool's width, tblPartingRingWidth, on a bar-fed lathe). The end and the cuts are bought with the parts, so each part carries its share of the whole bar, priced per kg for the stock form (material_stock_prices). The data has no yield formula: this rule is the engine's own, agreed with the user 2026-11-22.",
+      "fields": [
+        {
+          "name": "Piece Length",
+          "unit": "mm",
+          "source": {
+            "engine": "piece_length_mm (the piece cut for a part: the next preferred size, tblPreferredSizes, at or above Stock Machining - Stock Size's Required Length)"
+          }
+        },
+        {
+          "name": "Cut Width",
+          "unit": "mm",
+          "source": {
+            "engine": "cut_width_mm (bandSawKerf, or the parting ring width on a bar-fed lathe)"
+          }
+        },
+        {
+          "name": "Section Area",
+          "unit": "mm²",
+          "source": {
+            "engine": "section_area_mm2 (the bar's metal cross-section)"
+          }
+        },
+        {
+          "name": "Bar Length",
+          "unit": "mm",
+          "source": {
+            "variable": "standardStockLength"
+          }
+        },
+        {
+          "name": "Bar End",
+          "unit": "mm",
+          "source": {
+            "engine": "bar_end_mm (the end of a bar that makes no part)"
+          }
+        },
+        {
+          "name": "Density",
+          "unit": "kg/m³",
+          "source": {
+            "engine": "density_kg_m3 (the material's density)"
+          }
+        },
+        {
+          "name": "Price per kg",
+          "unit": "USD/kg",
+          "source": {
+            "engine": "price_per_kg (the stock form's price, material_stock_prices)"
+          }
+        },
+        {
+          "name": "Parts per Bar",
+          "unit": null,
+          "formula": "floor(({Bar Length} - {Bar End}) / ({Piece Length} + {Cut Width}))"
+        },
+        {
+          "name": "Bar Mass",
+          "unit": "kg",
+          "formula": "{Bar Length} * {Section Area} * {Density} / 1000000000"
+        },
+        {
+          "name": "Mass per Part",
+          "unit": "kg",
+          "formula": "{Bar Mass} / {Parts per Bar}"
+        },
+        {
+          "name": "Piece Mass",
+          "unit": "kg",
+          "formula": "{Piece Length} * {Section Area} * {Density} / 1000000000"
+        },
+        {
+          "name": "Material Cost",
+          "unit": "USD",
+          "formula": "{Mass per Part} * {Price per kg}"
+        }
+      ],
+      "version": 2,
+      "migration": 1281
     },
     {
       "key": "stock_machining.plate_stock",

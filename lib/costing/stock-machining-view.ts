@@ -20,7 +20,6 @@ export function isStockMachiningItem(item: BOMItem | null | undefined): boolean 
 export const STOCK_MACHINING_SCENARIO_KEYS = {
   form: 'stockForm',
   allowanceMm: 'stockAllowanceMm',
-  snap: 'stockSnap',
   barEndMm: 'stockRemnantMm',
   scrapCredit: 'stockScrapCredit',
   roughingTechnique: 'stockRoughingTechnique',
@@ -48,7 +47,6 @@ export const roughingTechniqueLabel = (technique: string): string =>
 export interface StockMachiningOverrides {
   form: string | null;
   allowanceMm: number | null;
-  snap: boolean | null;
   barEndMm: number | null;
   scrapCredit: boolean | null;
   roughingTechnique: string | null;
@@ -66,7 +64,6 @@ export function stockMachiningOverridesOf(
   return {
     form: typeof form === 'string' && form in STOCK_FORM_LABELS ? form : null,
     allowanceMm: nonNegative(overrides?.[STOCK_MACHINING_SCENARIO_KEYS.allowanceMm]),
-    snap: flag(overrides?.[STOCK_MACHINING_SCENARIO_KEYS.snap]),
     barEndMm: nonNegative(overrides?.[STOCK_MACHINING_SCENARIO_KEYS.barEndMm]),
     scrapCredit: flag(overrides?.[STOCK_MACHINING_SCENARIO_KEYS.scrapCredit]),
     roughingTechnique:
@@ -96,25 +93,44 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const isPlateStock = (stock: StockMachiningStock): boolean =>
   stock.stockWidthMm != null;
 
+const isBlockLike = (form: string) => form === 'plate' || form === 'billet';
+
 export function neededLine(stock: StockMachiningStock): string {
   const a = num(stock.requiredAMm);
-  const needs =
+  const b = stock.requiredBMm;
+  const length = stock.requiredLengthMm;
+  if (isBlockLike(stock.form))
+    return `needs ${length != null ? `${num(length)} × ` : ''}${b != null ? `${num(b)} × ` : ''}${mm(stock.requiredAMm)}`;
+  const section =
     stock.form === 'round_bar'
       ? `Ø${a} mm`
       : stock.form === 'round_tube'
-        ? `Ø${a} mm${stock.requiredBMm != null ? ` over a ${mm(stock.requiredBMm)} bore` : ''}`
+        ? `Ø${a} mm${b != null ? ` over a ${mm(b)} bore` : ''}`
         : stock.form === 'hex_bar'
           ? `${a} mm across flats`
-          : stock.form === 'square_bar'
-            ? `${a} mm a side`
-            : stock.form === 'rectangular_bar' && stock.requiredBMm != null
-              ? `${a} × ${mm(stock.requiredBMm)}`
-              : `${a} mm thick`;
-  return `needs ${needs}${stock.snapped ? '' : ', bought at that size'}`;
+          : b != null
+            ? `${a} × ${mm(b)}`
+            : `${a} mm a side`;
+  return `needs ${section}${length != null ? `, ${mm(length)} long` : ''}`;
 }
 
 export function allowanceLine(stock: StockMachiningStock): string {
-  return `${mm(stock.allowancePerSideMm)} a side · ${mm(stock.endAllowanceMm)} each end`;
+  const a = stock.allowance;
+  if (!a) return `${mm(stock.endAllowanceMm)} each end`;
+  const end = `${mm(a.endMm)} each end`;
+  if (stock.form === 'round_bar' || stock.form === 'round_tube')
+    return `${mm(a.widthMm)} a side on the diameter · ${end}`;
+  if (stock.form === 'hex_bar') return `${mm(a.widthMm)} a side on the flats · ${end}`;
+  if (a.widthMm === a.heightMm) return `${mm(a.widthMm)} a side · ${end}`;
+  return `${mm(a.widthMm)} a side on the width · ${mm(a.heightMm)} a side on the ${isBlockLike(stock.form) ? 'thickness' : 'height'} · ${end}`;
+}
+
+export function allowanceRulePlaceholder(stock: StockMachiningStock | null): string {
+  const a = stock?.allowance;
+  if (!a || a.setInCostGuide) return 'the stock rule';
+  return a.widthMm === a.heightMm
+    ? `${num(a.widthMm)} (the stock rule)`
+    : `${num(a.widthMm)} and ${num(a.heightMm)} (the stock rule)`;
 }
 
 export function pieceLine(stock: StockMachiningStock): string {

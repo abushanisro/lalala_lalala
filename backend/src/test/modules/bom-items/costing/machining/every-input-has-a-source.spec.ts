@@ -448,7 +448,6 @@ const SETTINGS = {
   cutOff: 'saw' as const,
   remnantMm: 152.4,
   allowanceMm: null,
-  snap: null,
 };
 const BAR = selectStock(SHAFT_PART, STOCK, SETTINGS, 'round_bar').chosen!;
 const ZERO = {
@@ -708,7 +707,7 @@ describe('what the eyes open', () => {
     ).toEqual({
       kind: 'variable',
       domain: 'stock_machining',
-      name: 'percentStockAllowance',
+      name: 'stockThicknessAllowance',
     });
     expect(bar.steps.find((st) => st.fieldName === 'Stock size')!.ref).toEqual({
       kind: 'lookup',

@@ -76,3 +76,28 @@ export function buildStockMachiningScrapRecoveryMigrationSql(): string {
     (c) => c.migration === STOCK_MACHINING_SCRAP_RECOVERY_MIGRATION,
   );
 }
+
+export const STOCK_MACHINING_MARKET_SIZES_MIGRATION = 1281;
+
+export function buildStockMachiningMarketSizesMigrationSql(): string {
+  return buildDomainCalculatorsMigrationSql(
+    loadStockMachiningCalculatorSpec(),
+    {
+      number: STOCK_MACHINING_MARKET_SIZES_MIGRATION,
+      title:
+        'Stock Machining - Stock Size and Bar Stock, version 2 -- the stock on each side by the project owner\'s rule, every size a market size.',
+      generator: 'scripts/generate-stock-machining-calculators-migration.ts',
+      specPath:
+        'src/modules/bom-items/costing/stock-machining/calculators/stock-machining-calculators.json',
+      rootCause: [
+        "Version 1 left the same stock on every side: 5 % of the part's largest cross-section, within 0.79 and 3.18 mm (percentStockAllowance,",
+        'minStockAllowance, maxStockAllowance), and the piece cut from a bar was the part plus that stock, a length no shop buys. The project owner',
+        "set the rule on 2026-12-21: 5 mm on each end of the part's length and each side of its width, 2.5 mm on each face of its thinnest side",
+        '(stockLengthWidthAllowance and stockThicknessAllowance, migration 1280), every size then the next preferred size (tblPreferredSizes).',
+        'Stock Size version 2 adds the stock to each of the three sides; Bar Stock version 2 takes the piece cut from a bar as that preferred',
+        'length, so the bar bought per part and its yield follow the piece the saw really cuts.',
+      ].join('\n'),
+    },
+    (c) => c.migration === STOCK_MACHINING_MARKET_SIZES_MIGRATION,
+  );
+}

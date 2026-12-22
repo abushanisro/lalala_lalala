@@ -12,6 +12,7 @@ import { ChevronDown, ChevronRight } from '@/components/ui/icons';
 import {
   STOCK_MACHINING_SCENARIO_KEYS,
   allowanceLine,
+  allowanceRulePlaceholder,
   batchLine,
   bundleLine,
   facesHighlight,
@@ -164,7 +165,7 @@ export function StockMachiningSection({
   const asSupplied =
     s.asSuppliedFaceIds.curvedWall.length + s.asSuppliedFaceIds.planarFace.length;
   const dropoff = quotedDropoff(s);
-  const setHere = [set.allowanceMm, set.snap, set.barEndMm, set.scrapCredit].filter(
+  const setHere = [set.allowanceMm, set.barEndMm, set.scrapCredit].filter(
     (v) => v != null,
   ).length;
   return (
@@ -173,7 +174,7 @@ export function StockMachiningSection({
         <>
           <Field
             label="Stock"
-            title="The part's envelope plus the stock allowance on each side, snapped up to the next preferred size of the location (inch in USA, metric elsewhere)."
+            title="The part's envelope plus the stock allowance on each side and end, each size then the next preferred size of the location (inch in USA, metric elsewhere)."
           >
             <span className="font-medium">{stock.sizeLabel}</span> · {neededLine(stock)}
             <span className="block text-muted-foreground">
@@ -188,7 +189,7 @@ export function StockMachiningSection({
           </Field>
           <Field
             label="Allowance"
-            title="The stock left for the machine to cut: on each side of the section, and faced off each end."
+            title="The least stock left for the machine to cut: on each side of the section and on each end, before each size goes up to the next preferred size."
           >
             {allowanceLine(stock)}
           </Field>
@@ -428,27 +429,12 @@ export function StockMachiningSection({
         <NumberField
           label="Allowance mm"
           value={set.allowanceMm}
-          placeholder={
-            stock
-              ? `${String(stock.allowancePerSideMm)} (the data's rule)`
-              : "the data's rule"
-          }
+          placeholder={allowanceRulePlaceholder(stock)}
           parse={parseNonNegative}
           onCommit={(v) => {
             onChange({ [keys.allowanceMm]: v });
           }}
-          title="The stock left on each side of the part, in mm. Empty: a percentage of the largest section size, between the data's least and most. 0: the stock's surface as supplied."
-        />
-        <FlagSelect
-          label="Stock size"
-          title="Whether the size snaps up to the next preferred size, or the stock is bought at exactly what the part needs."
-          value={set.snap}
-          auto="Auto (the data's rule)"
-          on="Next preferred size"
-          off="Exactly what is needed"
-          onCommit={(v) => {
-            onChange({ [keys.snap]: v });
-          }}
+          title="The stock left on every side and end of the part, in mm. Empty: the stock rule, more on the length and width than on the thinnest side. 0: no stock beyond what going up to the next preferred size leaves."
         />
         {(!stock || !isPlateStock(stock)) && (
           <NumberField

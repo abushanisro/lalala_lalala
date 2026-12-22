@@ -6,7 +6,6 @@ export const CHANGE_SETTINGS = [
   'sheetThicknessMm',
   'stockForm',
   'stockAllowanceMm',
-  'stockSnap',
   'stockRemnantMm',
   'stockScrapCredit',
   'stockRoughingTechnique',

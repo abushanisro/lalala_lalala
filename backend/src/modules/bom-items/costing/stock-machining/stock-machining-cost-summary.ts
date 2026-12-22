@@ -21,7 +21,12 @@ import type {
 } from '../../dto/cost-breakdown.dto';
 import type { BlankResult } from '../sheet-metal/machine/blank-stock-candidates';
 import { stockFacing } from '../stock/stock-facing';
-import type { StockOption } from '../stock/stock-selection';
+import {
+  allowanceVariables,
+  type AllowanceSide,
+  type StockOption,
+  type StockPart,
+} from '../stock/stock-selection';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -83,7 +88,7 @@ export function stockBlankResult(
   const o = quotedStock(choice, cutOff, priced);
   if (!o) return null;
   const facing = stockFacing(o, choice.part);
-  const refs = stockSizeRefs(o);
+  const refs = stockSizeRefs(o, choice.part);
   return {
     form: o.form,
     sizeLabel: o.sizeLabel,
@@ -140,37 +145,42 @@ const result = (
   stepType: 'physics',
 });
 
-export function stockSizeRefs(o: StockOption): {
+export function stockSizeRefs(
+  o: StockOption,
+  part: StockPart,
+): {
   barDiameter: SourceRef;
   endAllowance: SourceRef;
 } {
-  const allowanceRef: SourceRef = {
-    kind: 'variable',
+  const variables = allowanceVariables(o.form, part);
+  const allowanceStep = (label: string, side: AllowanceSide) =>
+    step(
+      label,
+      'mm',
+      o.allowance[side],
+      o.allowance.setInCostGuide
+        ? 'The stock on each side and each end set in the Cost Guide'
+        : variables[side] === 'hexPercentStockAllowance'
+          ? "The data's hex rule on the flats: hexPercentStockAllowance of the width across flats, within hexMinStockWidthAllowance and maxStockAllowance"
+          : `The stock rule: Stock Machining variable ${variables[side]}`,
+      o.allowance.setInCostGuide
+        ? undefined
+        : { kind: 'variable', domain: STOCK_DOMAIN, name: variables[side] },
+    );
+  const preferred = (sizeMm: number): SourceRef => ({
+    kind: 'lookup',
     domain: STOCK_DOMAIN,
-    name: 'percentStockAllowance',
-  };
-  const sizeRef: SourceRef | undefined = o.snapped
-    ? {
-        kind: 'lookup',
-        domain: STOCK_DOMAIN,
-        table: 'tblPreferredSizes',
-        column: 'sizeMm',
-        row: { sizeMm: o.aMm },
-      }
-    : undefined;
+    table: 'tblPreferredSizes',
+    column: 'sizeMm',
+    row: { sizeMm },
+  });
   const corners = o.circumscribedMm ?? o.aMm;
   const barDiameter: SourceRef = {
     kind: 'calculation',
     name: 'Bar Diameter: the stock chosen for the part',
     evidence: null,
     steps: [
-      step(
-        'Stock allowance on each side',
-        'mm',
-        o.allowancePerSideMm,
-        "The stock rules: percentStockAllowance of the part's section, within minStockAllowance and maxStockAllowance (or the Cost Guide's)",
-        allowanceRef,
-      ),
+      allowanceStep('Stock allowance on each side', 'widthMm'),
       step(
         'Section the part needs',
         'mm',
@@ -181,10 +191,8 @@ export function stockSizeRefs(o: StockOption): {
         'Stock size',
         'mm',
         o.aMm,
-        o.snapped
-          ? `tblPreferredSizes: ${o.sizeLabel}, the first preferred size at least the section needed`
-          : 'Snapping to preferred sizes is off: the section needed',
-        sizeRef,
+        `tblPreferredSizes: ${o.sizeLabel}, the first preferred size at least the section needed`,
+        preferred(o.aMm),
       ),
       result(
         'Bar Diameter',
@@ -199,18 +207,20 @@ export function stockSizeRefs(o: StockOption): {
     name: 'Facing Stock: the end allowance',
     evidence: null,
     steps: [
+      step('Part length', 'mm', part.lengthMm, "The part's length along the stock"),
+      allowanceStep('Stock allowance on each end', 'endMm'),
       step(
-        'Stock allowance on each end',
+        'Piece length',
         'mm',
-        o.endAllowanceMm,
-        "The stock rules: percentStockAllowance of the part's section, within minStockAllowance and maxStockAllowance (or the Cost Guide's)",
-        allowanceRef,
+        o.blank.lengthMm,
+        'tblPreferredSizes: the first preferred length at least the part plus the allowance on each end',
+        preferred(o.blank.lengthMm),
       ),
       result(
         'Facing Stock',
         'mm',
         o.endAllowanceMm,
-        'The stock left on each end of the piece, faced off',
+        '({Piece length} - {Part length}) / 2: the stock left on each end of the piece, faced off',
       ),
     ],
   };
@@ -298,7 +308,7 @@ export function withStockMachining<T extends CostSummaryDto>(
           ? {
               'Stock Machining stock size': runView(
                 STOCK_MACHINING_CALC.size,
-                'Required Size',
+                'Required Width',
                 quote.material.sizeRun,
               ),
             }
@@ -406,9 +416,14 @@ export function stockMachiningBreakdown(
           boughtBMm: o.bMm != null ? r3(o.bMm) : null,
           requiredAMm: r3(o.requiredAMm),
           requiredBMm: o.requiredBMm != null ? r3(o.requiredBMm) : null,
-          allowancePerSideMm: r3(o.allowancePerSideMm),
+          requiredLengthMm: r3(o.requiredLengthMm),
+          allowance: {
+            endMm: r3(o.allowance.endMm),
+            widthMm: r3(o.allowance.widthMm),
+            heightMm: r3(o.allowance.heightMm),
+            setInCostGuide: o.allowance.setInCostGuide,
+          },
           endAllowanceMm: r3(o.endAllowanceMm),
-          snapped: o.snapped,
           unitSystem: choice.unitSystem,
           piece: {
             lengthMm: r3(o.blank.lengthMm),
